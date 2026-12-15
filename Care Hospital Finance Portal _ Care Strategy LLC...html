@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Care Hospital Finance Portal | Care Strategy LLC</title>
+<meta name="claude:search" content="Hospital financial management system demo for Tanzania. Role-based sign-in, live department dashboard, patient billing, insurance claims, cash closing, budgets, payables, payroll costs, assets, stores, journals and financial reports. Teal portal with charts.">
+<style>
+:root{color-scheme:light;--t:#0f766e;--d:#0b3b3c;--a:#d99a1b;--r:#c2413b;--g:#2f8f5b;--bg:#eef6f5;--c:#fff;--x:#12292a;--l:#cfe3e1;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--t:#2bb3a6;--bg:#081c1d;--c:#102a2b;--x:#e5f2f1;--l:#234647}}
+:root[data-theme="dark"]{color-scheme:dark;--t:#2bb3a6;--bg:#081c1d;--c:#102a2b;--x:#e5f2f1;--l:#234647}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--x)}
+header,nav{background:var(--d);color:#fff;padding:10px 16px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}header b{font-size:18px;margin-right:auto}nav{padding-top:0}
+button,input,select{font:inherit;padding:7px 10px;border-radius:6px;border:1px solid var(--l);background:var(--c);color:var(--x)}
+button{cursor:pointer;background:var(--t);border-color:var(--t);color:#fff}nav button{background:none;border-color:#ffffff40}nav button.on{background:var(--a);color:#12292a}
+main{padding:16px;max-width:1200px;margin:auto}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:14px;margin-bottom:12px;overflow-x:auto}.k b{display:block;font-size:22px;color:var(--t)}h2,h3{margin:0 0 10px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--l);vertical-align:top}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:end}.bad{color:var(--r);font-weight:600}
+#login{max-width:360px;margin:8vh auto}#login input,#login button{width:100%;margin-bottom:8px}svg{width:100%;height:auto}svg text{fill:var(--x);font-size:10px}
+</style></head><body><div id="app"></div>
+<script>
+const KEY='careFin1',$=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),tz=n=>(n<0?'-':'')+'TSh '+Math.abs(Math.round(n)).toLocaleString(),day=n=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+const U=['OPD','Inpatient wards','Maternity','Theatre','Pharmacy','Laboratory','Radiology','Administration'],PAY=['Cash','NHIF','CHF/iCHF','Private insurer'];
+const ACC={'Cash and bank':'A','Patient receivables':'A','Insurance receivables':'A','Supplies and inventory':'A','Equipment':'A','Accounts payable':'L','Capital and funds':'E','Service revenue':'R','Government and donor grants':'R','Staff costs':'X','Medical supplies expense':'X','Operating expense':'X'};
+const A=Object.keys(ACC),tx=(k,l)=>[k,l],num=(k,l)=>[k,l,'number'],dt=(k,l)=>[k,l,'date'],sel=(k,l,o)=>[k,l,o],unit=sel('unit','Department',U);
+const M={
+'Billing':{key:'bill',cols:[tx('ref','Patient file no.'),unit,sel('svc','Charge',['Consultation','Diagnostics','Pharmacy','Procedure','Bed fee']),sel('payer','Payer',PAY),num('amt','Amount (TSh)'),tx('ctl','Control no. or claim ref'),dt('date','Date')]},
+'Cash closing':{key:'close',cols:[dt('date','Date'),tx('who','Cashier'),num('count','Cash counted (TSh)')]},
+'Budget':{key:'bud',cols:[unit,num('amt','Annual budget (TSh)')]},
+'Payables':{key:'ap',cols:[tx('sup','Supplier'),tx('inv','Invoice no.'),tx('po','PO no.'),unit,sel('acc','Charge to',['Medical supplies expense','Operating expense','Supplies and inventory','Equipment']),num('amt','Amount (TSh)'),dt('date','Date')],flow:['Received','Verified','Approved','Paid']},
+'Payroll costs':{key:'pr',cols:[unit,tx('month','Month (YYYY-MM)'),num('amt','Gross salaries and benefits (TSh)'),dt('date','Date')],flow:['Prepared','Approved','Paid']},
+'Assets':{key:'as',cols:[tx('tag','Asset tag'),tx('name','Asset'),num('cost','Cost (TSh)'),dt('date','Date acquired'),num('life','Useful life (years)')]},
+'Stores valuation':{key:'st',cols:[tx('item','Item'),num('qty','Quantity'),num('cost','Unit cost (TSh)')]},
+'Journals':{key:'jv',cols:[dt('date','Date'),sel('dr','Debit account',A),sel('cr','Credit account',A),num('amt','Amount (TSh)'),tx('note','Narration')]}};
+const ALL=['Dashboard','Billing','Claims',...Object.keys(M).slice(1),'Reports','Users','Audit trail'];
+// role: [pages, modules it may add to]
+const ROLES={'System Admin':[ALL,[]],'Finance Officer':[ALL.filter(p=>p!='Users'),['Budget','Assets','Journals']],'Accountant':[['Dashboard','Billing','Cash closing','Budget','Payables','Payroll costs','Assets','Stores valuation','Journals','Reports'],['Payables','Payroll costs','Stores valuation','Journals']],'Cashier':[['Dashboard','Billing','Cash closing'],['Billing','Cash closing']],'Claims officer':[['Dashboard','Billing','Claims'],[]],'Hospital Management':[['Dashboard','Budget','Payables','Payroll costs','Reports'],[]]};
+// who may move a record out of each status
+const STEP={ap:{Received:['Accountant'],Verified:['Finance Officer','Hospital Management'],Approved:['Accountant']},pr:{Prepared:['Finance Officer','Hospital Management'],Approved:['Accountant']}};
+function seed(){const b=(ref,unit,payer,amt,st)=>({ref,unit,svc:'Consultation',payer,amt,ctl:'Sample',date:day(-3),st});
+return{users:[['admin','Admin@2026','System Admin'],['finance','Finance@2026','Finance Officer'],['accounts','Accounts@2026','Accountant'],['cashier','Cashier@2026','Cashier'],['claims','Claims@2026','Claims officer'],['manager','Manager@2026','Hospital Management']].map(([u,p,role])=>({u,p,role})),
+bill:[b('MR-001','OPD','Cash',4200000,'Paid'),b('MR-002','Inpatient wards','NHIF',9800000,'Submitted'),b('MR-003','Maternity','NHIF',6400000,'Reimbursed'),b('MR-004','Theatre','Private insurer',7500000,'Rejected'),b('MR-005','Pharmacy','Cash',8100000,'Paid'),b('MR-006','Laboratory','CHF/iCHF',2300000,'Unsubmitted'),b('MR-007','Radiology','Cash',3600000,'Unpaid')],
+close:[],bud:U.map((unit,i)=>({unit,amt:[40,90,60,70,120,50,45,80][i]*1e6})),ap:[{sup:'Sample supplier',inv:'INV-10',po:'PO-001',unit:'Pharmacy',acc:'Medical supplies expense',amt:11e6,date:day(-8),st:'Received'}],pr:[{unit:'Administration',month:day(-30).slice(0,7),amt:9e6,date:day(-12),st:'Paid'}],
+as:[{tag:'FA-01',name:'Digital X-ray',cost:180e6,date:day(-700),life:10}],st:[{item:'Gloves (box)',qty:200,cost:18000}],jv:[{date:day(-90),dr:'Cash and bank',cr:'Capital and funds',amt:50e6,note:'Sample opening balance'}],log:[]}}
+let S,me,page='Dashboard';try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S||seed();
+const save=m=>{S.log.unshift([new Date().toLocaleString(),me?.u||'-',m]);S.log=S.log.slice(0,300);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const sum=(a,k='amt')=>a.reduce((t,x)=>t+ +x[k],0),total=(a,k)=>a.reduce((o,x)=>(o[x[k]]=(o[x[k]]||0)+ +x.amt,o),{});
+// double-entry lines derived from every transaction
+function ledger(){const L=[],j=(dr,cr,amt)=>L.push({dr,cr,amt:+amt});
+S.jv.forEach(v=>j(v.dr,v.cr,v.amt));
+S.bill.forEach(b=>{const r=b.payer=='Cash'?'Patient receivables':'Insurance receivables';j(r,'Service revenue',b.amt);if(['Paid','Reimbursed'].includes(b.st))j('Cash and bank',r,b.amt)});
+S.ap.filter(p=>['Approved','Paid'].includes(p.st)).forEach(p=>{j(p.acc,'Accounts payable',p.amt);if(p.st=='Paid')j('Accounts payable','Cash and bank',p.amt)});
+S.pr.filter(p=>p.st!='Prepared').forEach(p=>{j('Staff costs','Accounts payable',p.amt);if(p.st=='Paid')j('Accounts payable','Cash and bank',p.amt)});return L}
+const balances=()=>{const b=Object.fromEntries(A.map(a=>[a,0]));ledger().forEach(l=>{b[l.dr]+=l.amt;b[l.cr]-=l.amt});return b};
+const spent=u=>sum(S.ap.filter(p=>p.unit==u&&['Approved','Paid'].includes(p.st)))+sum(S.pr.filter(p=>p.unit==u&&p.st!='Prepared'));
+const revenue=u=>sum(S.bill.filter(b=>b.unit==u)),budget=u=>sum(S.bud.filter(b=>b.unit==u));
+const btn=(a,i,t)=>`<button data-a="${a}" data-i="${i}">${t}</button>`;
+const table=(h,r)=>`<div class="card"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')||'<tr><td>No records yet.</td></tr>'}</table></div>`;
+const input=([k,l,t])=>`<label>${l}<br>${Array.isArray(t)?`<select name="${k}">${t.map(o=>`<option>${o}</option>`).join('')}</select>`:`<input name="${k}" type="${t||'text'}" ${t=='number'?`min="${k=='count'?0:1}"`:''} ${['ctl','po'].includes(k)?'':'required'}>`}</label>`;
+const bars=(title,o)=>{const r=Object.entries(o),m=Math.max(1,...r.map(x=>x[1]));return`<div class="card"><h3>${title} (TSh millions)</h3><svg viewBox="0 0 300 ${Math.max(1,r.length)*22}">${r.map(([k,v],i)=>`<text x="0" y="${i*22+13}">${esc(k)}</text><rect x="100" y="${i*22+3}" height="14" rx="3" width="${v/m*160}" fill="var(--t)"/><text x="${105+v/m*160}" y="${i*22+13}">${(v/1e6).toFixed(1)}</text>`).join('')}</svg></div>`};
+const donut=(title,v,n)=>{const p=n?Math.round(v/n*100):0;return`<div class="card"><h3>${title}</h3><svg viewBox="0 0 120 120" style="max-width:160px"><g fill="none" stroke-width="16"><circle cx="60" cy="60" r="46" stroke="var(--l)"/><circle cx="60" cy="60" r="46" stroke="var(--t)" pathLength="100" stroke-dasharray="${Math.min(p,100)} 100" transform="rotate(-90 60 60)"/></g><text x="60" y="65" text-anchor="middle">${p}%</text></svg></div>`};
+const trend=()=>{const line=(a,c)=>`<polyline fill="none" stroke="var(--${c})" stroke-width="3" points="${a.map((v,i)=>`${15+i*54},${110-v}`)}"/>`;return`<div class="card"><h3>Revenue and expense, sample history</h3><svg viewBox="0 0 300 125">${line([62,70,66,81,88,84],'t')}${line([55,58,63,66,70,72],'a')}${['Jun','Jul','Aug','Sep','Oct','Nov'].map((m,i)=>`<text x="${8+i*54}" y="123">${m}</text>`).join('')}</svg>Teal is revenue, gold is expense (TSh millions).</div>`};
+function figures(){const b=balances(),of=t=>A.filter(a=>ACC[a]==t).reduce((s,a)=>s+b[a],0),rev=-of('R'),exp=of('X'),ins=S.bill.filter(x=>x.payer!='Cash'),done=ins.filter(x=>x.st!='Unsubmitted');
+return{b,rev,exp,denial:done.length?Math.round(done.filter(x=>x.st=='Rejected').length/done.length*100):0,collected:sum(S.bill.filter(x=>['Paid','Reimbursed'].includes(x.st)))}}
+function dash(){const f=figures(),billed=sum(S.bill);
+return`<p>Updated ${new Date().toLocaleTimeString()}. Figures follow the records entered, including other tabs on this browser.</p><div class="grid">${[['Revenue',tz(f.rev)],['Expenses',tz(f.exp)],['Surplus or deficit',tz(f.rev-f.exp)],['Cash and bank',tz(f.b['Cash and bank'])],['Insurance owed to hospital',tz(f.b['Insurance receivables'])],['Owed to suppliers and staff',tz(-f.b['Accounts payable'])],['Claim denial rate',f.denial+'%'],['Cost to revenue',f.rev?Math.round(f.exp/f.rev*100)+'%':'-'],['Payments awaiting action',S.ap.filter(p=>p.st!='Paid').length]].map(k=>`<div class="card k">${k[0]}<b>${k[1]}</b></div>`).join('')}</div>
+<div class="grid">${donut('Collected from billed',f.collected,billed)}${bars('Revenue by payer',total(S.bill,'payer'))}${bars('Revenue by department',total(S.bill,'unit'))}${trend()}</div>
+<h3>Departments and sections</h3><div class="grid">${U.map(u=>{const r=revenue(u),s=spent(u),g=budget(u),p=g?Math.round(s/g*100):0;return`<div class="card"><h3>${u}</h3><div>Revenue ${tz(r)}</div><div>Direct cost ${tz(s)}</div><div class="${r<s?'bad':''}">Margin ${tz(r-s)}</div><div class="${p>=90?'bad':''}">Budget used ${p}%${p>=90?' (alert)':''}</div></div>`}).join('')}</div>`}
+function module(p){const m=M[p],add=ROLES[me.role][1].includes(p),money=['amt','count','cost'];
+const extra=m.key=='close'?['System cash','Variance']:m.key=='as'?['Net book value']:m.key=='st'?['Value']:m.key=='bud'?['Used','Remaining']:m.key=='bill'?['Status','']:m.flow?['Status']:[];
+const ex=(r,i)=>{if(m.key=='close'){const c=sum(S.bill.filter(b=>b.payer=='Cash'&&b.st=='Paid'&&b.paid==r.date)),v=r.count-c;return[tz(c),`<span class="${v?'bad':''}">${tz(v)}</span>`]}
+if(m.key=='as')return[tz(r.cost*Math.max(0,1-(Date.now()-new Date(r.date))/(r.life*315576e5)))];if(m.key=='st')return[tz(r.qty*r.cost)];if(m.key=='bud')return[tz(spent(r.unit)),tz(r.amt-spent(r.unit))];
+if(m.key=='bill')return[r.st,r.payer=='Cash'&&r.st=='Unpaid'&&me.role=='Cashier'?btn('pay',i,'Receive cash'):''];
+if(m.flow)return[r.st+((STEP[m.key][r.st]||[]).includes(me.role)?' '+btn('next',i,'Advance'):'')];return[]};
+return(add?`<form class="card row" data-f="${m.key}">${m.cols.map(input).join('')}<button>${m.key=='bud'?'Set budget':'Add record'}</button></form>`:'<p>Your role can view these records.</p>')+`<div class="row">${btn('csv',p,'Download CSV')}</div>`+table([...m.cols.map(c=>c[1]),...extra],S[m.key].map((r,i)=>[...m.cols.map(([k])=>money.includes(k)?tz(r[k]):esc(r[k])),...ex(r,i)]))}
+function claims(){const act={Unsubmitted:['Submit'],Submitted:['Reimbursed','Rejected'],Rejected:['Resubmit']};
+return table(['Patient file','Payer','Amount','Claim ref','Status',''],S.bill.map((r,i)=>[r,i]).filter(([r])=>r.payer!='Cash').map(([r,i])=>[esc(r.ref),r.payer,tz(r.amt),esc(r.ctl),`<span class="${r.st=='Rejected'?'bad':''}">${r.st}</span>`,me.role=='Claims officer'?(act[r.st]||[]).map(a=>`<button data-a="claim" data-i="${i}" data-v="${a}">${a}</button>`).join(' '):'']))}
+function reports(){const f=figures(),rows=A.filter(a=>f.b[a]).map(a=>[a,f.b[a]>0?tz(f.b[a]):'',f.b[a]<0?tz(-f.b[a]):'']),dr=Object.values(f.b).reduce((s,v)=>s+Math.max(v,0),0),by=t=>A.filter(a=>ACC[a]==t).reduce((s,a)=>s+f.b[a],0);
+return`<div class="row">${btn('tb','','Download trial balance')}</div><h3>Trial balance</h3>`+table(['Account','Debit','Credit'],[...rows,['<b>Total</b>',tz(dr),tz(dr)]])+`<h3>Statement of financial performance</h3>`+table(['Line','Amount'],[...A.filter(a=>'RX'.includes(ACC[a])).map(a=>[a,tz(Math.abs(f.b[a]))]),['<b>Surplus or deficit</b>',tz(f.rev-f.exp)]])+`<h3>Statement of financial position</h3>`+table(['Group','Amount'],[['Assets',tz(by('A'))],['Liabilities',tz(-by('L'))],['Net assets including surplus',tz(-by('E')+f.rev-f.exp)]])+'<p>Asset register and stores values reach these statements only when posted by journal.</p>'}
+function view(){if(page=='Dashboard')return dash();if(M[page])return module(page);if(page=='Claims')return claims();if(page=='Reports')return reports();
+if(page=='Users')return`<form class="card row" data-f="user">${[tx('u','Username'),['p','Password','password'],sel('role','Role',Object.keys(ROLES))].map(input).join('')}<button>Add or reset user</button></form>`+table(['Username','Role',''],S.users.map((u,i)=>[esc(u.u),u.role,u.u=='admin'?'':btn('deluser',i,'Remove')]));
+return table(['Time','User','Action'],S.log.map(l=>l.map(esc)))}
+function draw(){if(!me){$('#app').innerHTML=`<form id="login" class="card" data-f="login"><h2>Hospital Finance Portal</h2><p>Financial management information system</p><input name="u" placeholder="Username" aria-label="Username" required><input name="p" type="password" placeholder="Password" aria-label="Password" required><button>Sign in</button><div class="bad" id="err" role="alert"></div><small>Care Strategy LLC, Moshi, Tanzania</small></form>`;return}
+$('#app').innerHTML=`<header><b>Care Hospital Finance</b>${esc(me.u)} (${me.role})${btn('exit','','Sign out')}</header><nav>${ROLES[me.role][0].map(p=>`<button data-p="${p}" class="${p==page?'on':''}">${p}</button>`).join('')}</nav><main><h2>${page}</h2>${view()}<small>Owned by Care Strategy LLC. Demonstration data.</small></main>`}
+const dl=window.claude?.use?.('downloads');
+async function file(n,t){const d=await dl;if(d){try{await d.save({filename:n,data:t})}catch(e){}return}const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}
+const csv=rows=>rows.map(r=>r.map(v=>'"'+String(v??'').replace(/^[=+@]/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\n');
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.dataset.f,o=Object.fromEntries(new FormData(e.target));
+if(f=='login'){me=S.users.find(u=>u.u==o.u&&u.p==o.p);if(!me){$('#err').textContent='Wrong username or password.';return}page='Dashboard';save('Signed in')}
+else if(f=='user'){S.users=S.users.filter(u=>u.u!=o.u);S.users.push(o.u=='admin'?{...o,role:'System Admin'}:o);save('Saved user '+o.u)}
+else{if(f=='jv'&&o.dr==o.cr){alertMsg(e.target,'Debit and credit accounts must differ.');return}const m=M[page];if(m.flow)o.st=m.flow[0];if(f=='bill')o.st=o.payer=='Cash'?'Unpaid':'Unsubmitted';if(f=='bud')S.bud=S.bud.filter(b=>b.unit!=o.unit);S[f].push(o);save('Saved in '+page+': '+JSON.stringify(o))}draw()});
+function alertMsg(form,t){form.insertAdjacentHTML('beforeend',`<span class="bad" role="alert">${t}</span>`)}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-a],button[data-p]');if(!b)return;const{a,i,p,v}=b.dataset,m=M[page];
+if(p)page=p;else if(a=='exit'){save('Signed out');me=null}
+else if(a=='pay'){const r=S.bill[i];r.st='Paid';r.paid=day(0);save('Cash received for '+r.ref)}
+else if(a=='claim'){const r=S.bill[i];r.st=v=='Submit'||v=='Resubmit'?'Submitted':v;save('Claim '+r.ref+': '+r.st)}
+else if(a=='next'){const r=S[m.key][i];r.st=m.flow[m.flow.indexOf(r.st)+1];save(page+' record '+(+i+1)+': '+r.st)}
+else if(a=='deluser'){S.users.splice(i,1);save('Removed a user')}
+else if(a=='csv'){const x=M[i],k=[...x.cols.map(c=>c[0]),'st'];file(x.key+'.csv',csv([k,...S[x.key].map(r=>k.map(c=>r[c]))]));return}
+else if(a=='tb'){const f=figures();file('trial-balance.csv',csv([['Account','Debit','Credit'],...A.map(n=>[n,Math.max(f.b[n],0),Math.max(-f.b[n],0)])]));return}
+draw()});
+addEventListener('storage',e=>{if(e.key==KEY&&e.newValue){S=JSON.parse(e.newValue);draw()}});
+setInterval(()=>{if(me&&page=='Dashboard')draw()},5000);
+draw();
+</script></body></html>
